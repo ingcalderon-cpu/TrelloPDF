@@ -1,0 +1,1180 @@
+<!DOCTYPE html>
+<html lang="es" class="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Generador de Informes PDF — Tarjeta Trello</title>
+    <!-- Tailwind CSS CDN -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Inter', 'system-ui', '-apple-system', 'sans-serif'],
+                        mono: ['JetBrains Mono', 'ui-monospace', 'monospace'],
+                    },
+                    colors: {
+                        steel: {
+                            50: '#f0f5fa',
+                            100: '#dce7f3',
+                            200: '#bfd4e9',
+                            300: '#93b6db',
+                            400: '#6091c8',
+                            500: '#3c72b0',
+                            600: '#2c5a93',
+                            700: '#254877',
+                            800: '#223e63',
+                            900: '#213553',
+                            950: '#162236',
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+    <!-- Google Fonts -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+    <style>
+        body { font-family: 'Inter', sans-serif; }
+        .mono { font-family: 'JetBrains Mono', monospace; }
+
+        /* Estilos optimizados para exportación PDF / impresión */
+        @media print {
+            html, body {
+                background: #ffffff !important;
+                color: #0f172a !important;
+                height: auto !important;
+                overflow: visible !important;
+                -webkit-print-color-adjust: exact !important;
+                print-color-adjust: exact !important;
+            }
+            .no-print, header, #toast-container, #tab-panel-api { display: none !important; }
+            main {
+                max-width: 100% !important;
+                padding: 0 !important;
+                margin: 0 !important;
+            }
+            #tab-panel-report {
+                display: block !important;
+            }
+            #report-container {
+                display: block !important;
+                box-shadow: none !important;
+                border: none !important;
+                padding: 0 !important;
+                margin: 0 !important;
+                max-width: 100% !important;
+                background: #ffffff !important;
+                color: #0f172a !important;
+            }
+            .page-break-inside-avoid {
+                break-inside: avoid;
+                page-break-inside: avoid;
+            }
+            a { text-decoration: none !important; color: inherit !important; }
+        }
+    </style>
+</head>
+<body class="bg-slate-100 text-slate-900 dark:bg-slate-950 dark:text-slate-100 min-h-screen flex flex-col">
+
+    <!-- Notificaciones Toast -->
+    <div id="toast-container" class="no-print fixed bottom-4 right-4 z-50 flex flex-col gap-2 max-w-sm w-full pointer-events-none px-4 sm:px-0"></div>
+
+    <!-- Barra Superior -->
+    <header class="no-print sticky top-0 z-30 bg-white/90 dark:bg-slate-900/90 backdrop-blur-md border-b border-slate-200 dark:border-slate-800 shadow-sm">
+        <div class="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-3">
+            <div class="flex items-center gap-3 min-w-0">
+                <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-steel-500 to-steel-800 text-white flex items-center justify-center shadow-md shrink-0">
+                    <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M7 21h10a2 2 0 002-2V9.414a1 1 0 00-.293-.707l-5.414-5.414A1 1 0 0012.586 3H7a2 2 0 00-2 2v14a2 2 0 002 2z"></path>
+                    </svg>
+                </div>
+                <div class="min-w-0">
+                    <h1 class="text-base sm:text-lg font-extrabold tracking-tight text-slate-900 dark:text-white truncate">
+                        Informe Trello <span class="text-steel-600 dark:text-steel-400">PDF</span>
+                    </h1>
+                    <p class="text-[11px] text-slate-500 dark:text-slate-400 truncate hidden sm:block">
+                        Importador de JSON de tarjeta con cronología, responsables principales y fotos
+                    </p>
+                </div>
+            </div>
+
+            <!-- Indicador de estado de API y botones -->
+            <div class="flex items-center gap-2 shrink-0">
+                <button onclick="switchTab('api')" id="header-api-status" title="Ver estado de conexión a la API de Trello" class="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300 border border-slate-200 dark:border-slate-700 hover:border-steel-400 transition-colors">
+                    <span id="header-api-dot" class="w-2 h-2 rounded-full bg-slate-400"></span>
+                    <span id="header-api-label">Sin verificar</span>
+                </button>
+                <button id="btn-print-pdf" onclick="printReportPdf()" disabled class="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold bg-emerald-600 hover:bg-emerald-700 text-white shadow-sm transition-colors disabled:opacity-40 disabled:cursor-not-allowed">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z"></path>
+                    </svg>
+                    <span>Descargar / Imprimir PDF</span>
+                </button>
+                <button onclick="toggleTheme()" title="Cambiar modo claro/oscuro" class="p-2 rounded-xl text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800 transition-colors">
+                    <svg class="w-5 h-5 hidden dark:block" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M12 3v1m0 16v1m9-9h-1M4 12H3m15.364 6.364l-.707-.707M6.343 6.343l-.707-.707m12.728 0l-.707.707M6.343 17.657l-.707.707M16 12a4 4 0 11-8 0 4 4 0 018 0z"></path>
+                    </svg>
+                    <svg class="w-5 h-5 block dark:hidden" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M20.354 15.354A9 9 0 018.646 3.646 9.003 9.003 0 0012 21a9.003 9.003 0 008.354-5.646z"></path>
+                    </svg>
+                </button>
+            </div>
+        </div>
+
+        <!-- Navegación por Pestañas -->
+        <div class="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 border-t border-slate-100 dark:border-slate-800/80">
+            <nav class="flex space-x-1 sm:space-x-2 -mb-px overflow-x-auto" aria-label="Navegación principal">
+                <button id="tab-btn-report" onclick="switchTab('report')" class="flex items-center gap-2 px-3 sm:px-4 py-2.5 text-xs sm:text-sm font-semibold border-b-2 border-steel-600 text-steel-600 dark:border-steel-400 dark:text-steel-400 transition-colors whitespace-nowrap">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M7 21h10a2 2 0 002-2V9.414a1 1 0 00-.293-.707l-5.414-5.414A1 1 0 0012.586 3H7a2 2 0 00-2 2v14a2 2 0 002 2z"></path>
+                    </svg>
+                    <span>Informe PDF</span>
+                </button>
+                <button id="tab-btn-api" onclick="switchTab('api')" class="flex items-center gap-2 px-3 sm:px-4 py-2.5 text-xs sm:text-sm font-semibold border-b-2 border-transparent text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200 transition-colors whitespace-nowrap">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M13.828 10.172a4 4 0 00-5.656 0l-4 4a4 4 0 105.656 5.656l1.102-1.101m-.758-4.899a4 4 0 005.656 0l4-4a4 4 0 00-5.656-5.656l-1.1 1.1"></path>
+                    </svg>
+                    <span>Conexión API</span>
+                </button>
+            </nav>
+        </div>
+    </header>
+
+    <main class="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6">
+
+        <!-- PESTAÑA 2: CONEXIÓN API -->
+        <section id="tab-panel-api" class="hidden no-print bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-5 sm:p-6 shadow-sm space-y-5">
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 dark:border-slate-800 pb-4">
+                <div>
+                    <h2 class="text-base sm:text-lg font-bold text-slate-900 dark:text-white">Conexión con la API de Trello</h2>
+                    <p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">Configura tus credenciales y verifica si el enlace a Trello está en línea para descargar las fotos.</p>
+                </div>
+                <span id="api-status-badge" class="inline-flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-bold bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300 border border-slate-200 dark:border-slate-700 self-start sm:self-auto">
+                    <span id="api-status-dot" class="w-2.5 h-2.5 rounded-full bg-slate-400"></span>
+                    <span id="api-status-text">Sin verificar</span>
+                </span>
+            </div>
+
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div>
+                    <label for="trello-api-key" class="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1.5">API Key de Trello</label>
+                    <input type="text" id="trello-api-key" value="1a4d9eb95a23de9d04ee520ed8de3e5f" class="mono w-full px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-700 text-xs sm:text-sm focus:outline-none focus:ring-2 focus:ring-steel-500">
+                </div>
+                <div>
+                    <label for="trello-token" class="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1.5">Token de Trello</label>
+                    <input type="password" id="trello-token" value="ATTA118f7ef80febaa0c61a0612d60ebac0f01117512d478adefd26c7323272c0489135F9E13" class="mono w-full px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-700 text-xs sm:text-sm focus:outline-none focus:ring-2 focus:ring-steel-500">
+                </div>
+            </div>
+
+            <div class="flex flex-wrap items-center justify-between gap-3 pt-2">
+                <p id="api-check-detail" class="text-xs text-slate-500 dark:text-slate-400">Pulsa "Verificar conexión" para comprobar que la API responde correctamente.</p>
+                <button type="button" id="btn-check-api" onclick="checkApiConnection()" class="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-steel-600 hover:bg-steel-700 text-white text-sm font-semibold shadow-sm transition-colors">
+                    <svg id="api-check-icon" class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"></path>
+                    </svg>
+                    <span id="btn-check-api-text">Verificar conexión</span>
+                </button>
+            </div>
+        </section>
+
+        <!-- PESTAÑA 1: INFORME PDF -->
+        <div id="tab-panel-report" class="space-y-6">
+        <!-- Panel de Búsqueda de Tarjetas en Trello -->
+        <section class="no-print bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-5 sm:p-6 shadow-sm space-y-4">
+            <div class="space-y-3">
+                <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                    <div>
+                        <h3 class="text-sm font-bold text-slate-800 dark:text-slate-100">Buscar tarjeta en tu tablero de Trello</h3>
+                        <p class="text-xs text-slate-500 dark:text-slate-400">Carga las tarjetas del tablero, filtra por lista o nombre/OT y genera el informe PDF al instante.</p>
+                    </div>
+                    <button type="button" id="btn-load-board-cards" onclick="loadBoardCards()" class="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-steel-600 hover:bg-steel-700 text-white text-xs sm:text-sm font-semibold shadow-sm transition-colors shrink-0">
+                        <svg id="load-cards-icon" class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"></path>
+                        </svg>
+                        <span id="load-cards-text">Cargar tarjetas</span>
+                    </button>
+                </div>
+
+                <div class="grid grid-cols-1 md:grid-cols-12 gap-3">
+                    <div class="md:col-span-3">
+                        <label for="trello-board-url" class="block text-[11px] font-semibold text-slate-500 dark:text-slate-400 mb-1">Board ID o URL del tablero</label>
+                        <input type="text" id="trello-board-url" value="https://trello.com/b/qHmvqAGP/tablero-mecanicos" placeholder="https://trello.com/b/..." class="mono w-full px-3.5 py-2 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-700 text-xs sm:text-sm focus:outline-none focus:ring-2 focus:ring-steel-500">
+                    </div>
+                    <div class="md:col-span-3">
+                        <label for="card-filter-list" class="block text-[11px] font-semibold text-slate-500 dark:text-slate-400 mb-1">Filtrar por lista</label>
+                        <select id="card-filter-list" onchange="onListFilterChange()" class="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-700 text-xs sm:text-sm focus:outline-none focus:ring-2 focus:ring-steel-500">
+                            <option value="all">Todas las listas</option>
+                        </select>
+                    </div>
+                    <div class="md:col-span-3">
+                        <label for="card-filter-select" class="block text-[11px] font-semibold text-slate-500 dark:text-slate-400 mb-1">Filtrar por tarjeta</label>
+                        <select id="card-filter-select" onchange="renderBoardCardsResults()" class="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-700 text-xs sm:text-sm focus:outline-none focus:ring-2 focus:ring-steel-500">
+                            <option value="all">Todas las tarjetas</option>
+                        </select>
+                    </div>
+                    <div class="md:col-span-3">
+                        <label for="card-filter-search" class="block text-[11px] font-semibold text-slate-500 dark:text-slate-400 mb-1">Buscar por nombre, OT o descripción</label>
+                        <input type="text" id="card-filter-search" oninput="onSearchFilterChange()" placeholder="Ej. OT-2401, D398, 3516..." class="w-full px-3.5 py-2 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-700 text-xs sm:text-sm focus:outline-none focus:ring-2 focus:ring-steel-500">
+                    </div>
+                </div>
+
+                <!-- Lista de tarjetas encontradas -->
+                <div id="board-cards-results" class="max-h-60 overflow-y-auto divide-y divide-slate-100 dark:divide-slate-800 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-950/50">
+                    <div class="p-4 text-center text-xs text-slate-500 dark:text-slate-400">
+                        Pulsa <strong>"Cargar tarjetas"</strong> para listar y filtrar las tarjetas de tu tablero.
+                    </div>
+                </div>
+            </div>
+
+            <!-- Opción alternativa: importar JSON local -->
+            <details class="pt-3 border-t border-slate-100 dark:border-slate-800 group">
+                <summary class="cursor-pointer text-xs font-semibold text-slate-500 dark:text-slate-400 hover:text-steel-600 dark:hover:text-steel-400 select-none">
+                    Opcional: Importar archivo JSON manualmente desde tu equipo
+                </summary>
+                <div class="mt-3">
+                    <label for="json-file-input" class="flex flex-col items-center justify-center w-full h-24 px-4 transition bg-slate-50 dark:bg-slate-950 border-2 border-dashed border-slate-300 dark:border-slate-700 rounded-2xl cursor-pointer hover:border-steel-500 dark:hover:border-steel-400">
+                        <p class="text-xs font-semibold text-slate-700 dark:text-slate-200">Haz clic para seleccionar tu archivo <span class="mono text-steel-600 dark:text-steel-400">.json</span></p>
+                        <p id="selected-file-label" class="text-[11px] text-slate-500 dark:text-slate-400 mt-1">Exportado desde Trello: Tarjeta → Compartir → Exportar JSON</p>
+                        <input id="json-file-input" type="file" accept=".json,application/json" class="hidden" onchange="handleJsonUpload(event)">
+                    </label>
+                </div>
+            </details>
+
+            <!-- Selector de Logo para el Encabezado del Informe -->
+            <div class="pt-3 border-t border-slate-100 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div class="flex items-center gap-3 min-w-0">
+                    <div id="logo-preview-thumb" class="w-12 h-12 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 flex items-center justify-center overflow-hidden shrink-0">
+                        <span class="text-[10px] font-semibold text-slate-400 text-center leading-tight px-1">Sin logo</span>
+                    </div>
+                    <div class="min-w-0">
+                        <p class="text-xs font-bold text-slate-800 dark:text-slate-200">Logo del encabezado del informe</p>
+                        <p id="logo-file-label" class="text-[11px] text-slate-500 dark:text-slate-400 truncate">Opcional: PNG, JPG, SVG o WebP</p>
+                    </div>
+                </div>
+                <div class="flex items-center gap-2 shrink-0">
+                    <label for="logo-file-input" class="cursor-pointer inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-semibold transition-colors">
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z"></path>
+                        </svg>
+                        Elegir logo
+                        <input id="logo-file-input" type="file" accept="image/*" class="hidden" onchange="handleLogoUpload(event)">
+                    </label>
+                    <button type="button" id="btn-remove-logo" onclick="removeLogo()" class="hidden px-3 py-2 rounded-xl text-xs font-semibold text-rose-600 hover:bg-rose-50 dark:text-rose-400 dark:hover:bg-rose-950/50 transition-colors">
+                        Quitar
+                    </button>
+                </div>
+            </div>
+
+            <!-- Selector de calidad/compresión de imágenes para el PDF -->
+            <div class="pt-3 border-t border-slate-100 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div>
+                    <p class="text-xs font-bold text-slate-800 dark:text-slate-200">Peso / Calidad de imágenes en el PDF</p>
+                    <p class="text-[11px] text-slate-500 dark:text-slate-400">Reduce automáticamente el tamaño de las fotos para mantener el PDF por debajo de 10 MB.</p>
+                </div>
+                <select id="pdf-image-quality" class="w-full sm:w-64 px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-700 text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-steel-500">
+                    <option value="0.22|320" selected>Máxima compresión — Muchas fotos (320px, 22%)</option>
+                    <option value="0.28|420">Correo &lt;10MB — Recomendada (420px, 28%)</option>
+                    <option value="0.38|560">Ligera — Equilibrio (560px, 38%)</option>
+                    <option value="0.50|800">Media — Más detalle (800px, 50%)</option>
+                </select>
+            </div>
+
+            <!-- Opción para enumerar actividades con fechas -->
+            <div class="pt-3 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between gap-3">
+                <div>
+                    <p class="text-xs font-bold text-slate-800 dark:text-slate-200">Enumerar actividades con fechas</p>
+                    <p class="text-[11px] text-slate-500 dark:text-slate-400">Muestra el encabezado con el número de actividad (Actividad 1, 2...) y su fecha correspondiente.</p>
+                </div>
+                <label class="relative inline-flex items-center cursor-pointer shrink-0">
+                    <input type="checkbox" id="toggle-activity-dates" checked onchange="onToggleActivityDates()" class="sr-only peer">
+                    <div class="w-10 h-5 bg-slate-300 dark:bg-slate-700 peer-focus:outline-none peer-focus:ring-2 peer-focus:ring-steel-500 rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-steel-600"></div>
+                </label>
+            </div>
+
+            <!-- Barra de progreso de descarga de imágenes -->
+            <div id="download-progress-wrap" class="hidden space-y-1.5 pt-2 border-t border-slate-100 dark:border-slate-800">
+                <div class="flex items-center justify-between text-xs font-medium text-slate-600 dark:text-slate-300">
+                    <span id="download-progress-text">Descargando imágenes adjuntas...</span>
+                    <span id="download-progress-count" class="mono">0 / 0</span>
+                </div>
+                <div class="w-full h-2 bg-slate-200 dark:bg-slate-800 rounded-full overflow-hidden">
+                    <div id="download-progress-bar" class="h-full bg-steel-600 transition-all duration-300" style="width: 0%"></div>
+                </div>
+            </div>
+        </section>
+
+        <!-- Vista Previa del Informe PDF -->
+        <section id="report-container" class="hidden bg-white text-slate-900 rounded-2xl border border-slate-200 shadow-md p-6 sm:p-10 space-y-8">
+            <!-- Encabezado del Informe -->
+            <div class="border-2 border-slate-900 rounded-lg overflow-hidden page-break-inside-avoid">
+                <div class="grid grid-cols-1 sm:grid-cols-12 items-stretch">
+                    <!-- Logo -->
+                    <div class="sm:col-span-3 p-3 flex items-center justify-center border-b sm:border-b-0 sm:border-r-2 border-slate-900 bg-white min-h-[84px]">
+                        <img id="report-header-logo" src="" alt="Logo del informe" class="hidden max-h-16 max-w-full object-contain">
+                        <span id="report-header-logo-placeholder" class="text-[11px] font-semibold text-slate-400 uppercase tracking-wider text-center">Sin logo</span>
+                    </div>
+                    <!-- Título Principal -->
+                    <div class="sm:col-span-6 p-3 sm:p-4 flex flex-col items-center justify-center text-center border-b sm:border-b-0 sm:border-r-2 border-slate-900">
+                        <h2 class="text-base sm:text-xl font-extrabold uppercase tracking-wide text-slate-900 leading-tight">
+                            REGISTRO OPERACION MAQUINARIA PESADA
+                        </h2>
+                        <p id="report-card-title" class="text-xs font-semibold text-slate-600 mt-1">—</p>
+                    </div>
+                    <!-- Código y Revisión -->
+                    <div class="sm:col-span-3 text-xs text-slate-800 flex flex-col justify-center divide-y divide-slate-900">
+                        <div class="px-3 py-1.5 flex items-center justify-between gap-2">
+                            <span class="font-bold">Código:</span>
+                            <span class="font-semibold">RM 01</span>
+                        </div>
+                        <div class="px-3 py-1.5 flex items-center justify-between gap-2">
+                            <span class="font-bold">Revisión:</span>
+                            <span class="font-semibold">6</span>
+                        </div>
+                        <div class="px-3 py-1.5 flex items-center justify-between gap-2">
+                            <span class="font-bold">Fecha:</span>
+                            <span id="report-generated-date" class="text-[11px] text-right">—</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Resumen Ejecutivo: Fechas de inicio/fin y responsables que más intervinieron -->
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-4 page-break-inside-avoid">
+                <div class="p-4 rounded-xl bg-slate-50 border border-slate-200">
+                    <p class="text-[11px] font-bold uppercase tracking-wider text-slate-500">Fecha de Inicio (1ª actividad)</p>
+                    <p id="report-start-date" class="text-base font-bold text-slate-900 mt-1">—</p>
+                </div>
+                <div class="p-4 rounded-xl bg-slate-50 border border-slate-200">
+                    <p class="text-[11px] font-bold uppercase tracking-wider text-slate-500">Fecha de Fin (Última actividad)</p>
+                    <p id="report-end-date" class="text-base font-bold text-slate-900 mt-1">—</p>
+                </div>
+                <div class="p-4 rounded-xl bg-slate-50 border border-slate-200">
+                    <p class="text-[11px] font-bold uppercase tracking-wider text-slate-500">Responsables con mayor intervención</p>
+                    <div id="report-top-members" class="mt-1.5 flex flex-wrap gap-1.5">
+                        <!-- Dinámico -->
+                    </div>
+                </div>
+            </div>
+
+            <!-- Descripción de la tarjeta (si existe) -->
+            <div id="report-desc-box" class="hidden p-4 rounded-xl bg-slate-50 border border-slate-200 page-break-inside-avoid">
+                <p class="text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1">Descripción General</p>
+                <p id="report-card-desc" class="text-sm text-slate-800 whitespace-pre-wrap leading-relaxed"></p>
+            </div>
+
+            <!-- Cronología Organizada de Comentarios y Fotos -->
+            <div class="space-y-4">
+                <h3 class="text-lg font-extrabold text-slate-900 border-b border-slate-200 pb-2">
+                    Reporte de Actividades Ejecutadas y Evidencia Fotográfica
+                </h3>
+                <div id="report-timeline" class="space-y-5">
+                    <!-- Dinámico -->
+                </div>
+            </div>
+        </section>
+
+        <!-- Estado inicial vacío -->
+        <div id="empty-state" class="no-print bg-white dark:bg-slate-900 rounded-2xl border border-dashed border-slate-300 dark:border-slate-700 p-12 text-center space-y-2">
+            <h3 class="text-base font-bold text-slate-900 dark:text-white">Selecciona una tarjeta para generar el informe</h3>
+            <p class="text-sm text-slate-500 dark:text-slate-400 max-w-md mx-auto">
+                Carga las tarjetas de tu tablero de Trello arriba, usa los filtros para encontrar la que necesitas y haz clic en <strong>"Generar PDF"</strong>. También puedes importar un archivo JSON local si lo prefieres.
+            </p>
+        </div>
+        </div>
+
+    </main>
+
+    <script>
+        let customLogoDataUrl = '';
+        let boardCardsList = [];
+        let boardListsMap = {};
+
+        function onToggleActivityDates() {
+            const show = document.getElementById('toggle-activity-dates')?.checked ?? true;
+            document.querySelectorAll('.activity-header-bar').forEach(el => {
+                el.classList.toggle('hidden', !show);
+            });
+        }
+
+        function extractBoardId(input) {
+            const trimmed = String(input || '').trim();
+            const match = trimmed.match(/trello\.com\/b\/([a-zA-Z0-9]+)/i);
+            return match ? match[1] : trimmed;
+        }
+
+        function handleLogoUpload(event) {
+            const file = event.target.files?.[0];
+            if (!file) return;
+            if (!file.type.startsWith('image/')) {
+                showToast('Por favor selecciona un archivo de imagen válido.', 'error');
+                return;
+            }
+            const reader = new FileReader();
+            reader.onload = function (e) {
+                customLogoDataUrl = e.target.result;
+                const thumb = document.getElementById('logo-preview-thumb');
+                thumb.innerHTML = `<img src="${escapeHtml(customLogoDataUrl)}" alt="Logo" class="w-full h-full object-contain p-0.5">`;
+                document.getElementById('logo-file-label').textContent = file.name;
+                document.getElementById('btn-remove-logo').classList.remove('hidden');
+
+                // Actualizar también el encabezado del informe si ya está visible
+                const headerLogo = document.getElementById('report-header-logo');
+                const placeholder = document.getElementById('report-header-logo-placeholder');
+                if (headerLogo) {
+                    headerLogo.src = customLogoDataUrl;
+                    headerLogo.classList.remove('hidden');
+                }
+                if (placeholder) placeholder.classList.add('hidden');
+                showToast('Logo cargado para el encabezado del informe.', 'success');
+            };
+            reader.readAsDataURL(file);
+        }
+
+        function removeLogo() {
+            customLogoDataUrl = '';
+            document.getElementById('logo-file-input').value = '';
+            document.getElementById('logo-preview-thumb').innerHTML = `<span class="text-[10px] font-semibold text-slate-400 text-center leading-tight px-1">Sin logo</span>`;
+            document.getElementById('logo-file-label').textContent = 'Opcional: PNG, JPG, SVG o WebP';
+            document.getElementById('btn-remove-logo').classList.add('hidden');
+
+            const headerLogo = document.getElementById('report-header-logo');
+            const placeholder = document.getElementById('report-header-logo-placeholder');
+            if (headerLogo) {
+                headerLogo.src = '';
+                headerLogo.classList.add('hidden');
+            }
+            if (placeholder) placeholder.classList.remove('hidden');
+            showToast('Logo removido.', 'info');
+        }
+
+        async function loadBoardCards() {
+            const apiKey = document.getElementById('trello-api-key').value.trim();
+            const token = document.getElementById('trello-token').value.trim();
+            const boardInput = document.getElementById('trello-board-url').value.trim();
+            const boardId = extractBoardId(boardInput);
+
+            if (!apiKey || !token || !boardId) {
+                showToast('Verifica tu API Key, Token y URL/ID del tablero.', 'error');
+                return;
+            }
+
+            const btn = document.getElementById('btn-load-board-cards');
+            const icon = document.getElementById('load-cards-icon');
+            const txt = document.getElementById('load-cards-text');
+            btn.disabled = true;
+            icon.classList.add('animate-spin');
+            txt.textContent = 'Cargando...';
+
+            try {
+                const auth = `key=${encodeURIComponent(apiKey)}&token=${encodeURIComponent(token)}`;
+                const base = `https://api.trello.com/1/boards/${encodeURIComponent(boardId)}`;
+                const [listsRes, cardsRes] = await Promise.all([
+                    fetch(`${base}/lists?filter=all&fields=name&${auth}`),
+                    fetch(`${base}/cards?filter=all&fields=name,desc,idList,dateLastActivity,shortUrl&${auth}`)
+                ]);
+
+                if (!cardsRes.ok) {
+                    throw new Error(`Error ${cardsRes.status} al leer las tarjetas del tablero.`);
+                }
+
+                const [lists, cards] = await Promise.all([listsRes.json(), cardsRes.json()]);
+                boardListsMap = {};
+                const listSelect = document.getElementById('card-filter-list');
+                const usedLists = [];
+                const listCounts = {};
+                (cards || []).forEach(c => {
+                    if (c.idList) {
+                        listCounts[c.idList] = (listCounts[c.idList] || 0) + 1;
+                    }
+                });
+                (lists || []).forEach(l => {
+                    boardListsMap[l.id] = l.name;
+                    usedLists.push(l);
+                });
+
+                const totalCards = (cards || []).length;
+                listSelect.innerHTML = `<option value="all">Todas las listas (${totalCards})</option>` +
+                    usedLists.map(l => {
+                        const count = listCounts[l.id] || 0;
+                        return `<option value="${escapeHtml(l.id)}">${escapeHtml(l.name)} (${count})</option>`;
+                    }).join('');
+
+                boardCardsList = (cards || []).sort((a, b) => new Date(b.dateLastActivity || 0) - new Date(a.dateLastActivity || 0));
+                populateCardFilterDropdown();
+                renderBoardCardsResults();
+                showToast(`Se cargaron ${boardCardsList.length} tarjetas del tablero.`, 'success');
+            } catch (err) {
+                console.error(err);
+                showToast(err.message || 'No se pudieron cargar las tarjetas.', 'error');
+            } finally {
+                btn.disabled = false;
+                icon.classList.remove('animate-spin');
+                txt.textContent = 'Cargar tarjetas';
+            }
+        }
+
+        function onListFilterChange() {
+            populateCardFilterDropdown();
+            renderBoardCardsResults();
+        }
+
+        function onSearchFilterChange() {
+            populateCardFilterDropdown();
+            renderBoardCardsResults();
+        }
+
+        function populateCardFilterDropdown() {
+            const cardSelect = document.getElementById('card-filter-select');
+            if (!cardSelect) return;
+            const listId = document.getElementById('card-filter-list').value;
+            const query = (document.getElementById('card-filter-search').value || '').toLowerCase().trim();
+            const prevCardId = cardSelect.value;
+
+            const matching = boardCardsList.filter(c => {
+                if (listId !== 'all' && c.idList !== listId) return false;
+                if (query) {
+                    const hay = `${c.name || ''} ${c.desc || ''} ${boardListsMap[c.idList] || ''}`.toLowerCase();
+                    if (!hay.includes(query)) return false;
+                }
+                return true;
+            });
+
+            cardSelect.innerHTML = `<option value="all">Todas las tarjetas (${matching.length})</option>` +
+                matching.map(c => `<option value="${escapeHtml(c.id)}">${escapeHtml(c.name || 'Sin título')}</option>`).join('');
+
+            if (matching.some(c => c.id === prevCardId)) {
+                cardSelect.value = prevCardId;
+            } else {
+                cardSelect.value = 'all';
+            }
+        }
+
+        function renderBoardCardsResults() {
+            const container = document.getElementById('board-cards-results');
+            const listId = document.getElementById('card-filter-list').value;
+            const selectedCardId = document.getElementById('card-filter-select') ? document.getElementById('card-filter-select').value : 'all';
+            const query = (document.getElementById('card-filter-search').value || '').toLowerCase().trim();
+
+            const filtered = boardCardsList.filter(c => {
+                if (listId !== 'all' && c.idList !== listId) return false;
+                if (selectedCardId !== 'all' && c.id !== selectedCardId) return false;
+                if (query) {
+                    const hay = `${c.name || ''} ${c.desc || ''} ${boardListsMap[c.idList] || ''}`.toLowerCase();
+                    if (!hay.includes(query)) return false;
+                }
+                return true;
+            });
+
+            if (filtered.length === 0) {
+                container.innerHTML = `<div class="p-4 text-center text-xs text-slate-500 dark:text-slate-400">No se encontraron tarjetas con ese filtro.</div>`;
+                return;
+            }
+
+            container.innerHTML = filtered.slice(0, 60).map(c => `
+                <div class="p-3 flex items-center justify-between gap-3 hover:bg-white dark:hover:bg-slate-900 transition-colors">
+                    <div class="min-w-0">
+                        <p class="text-xs sm:text-sm font-semibold text-slate-900 dark:text-white truncate">${escapeHtml(c.name || 'Sin título')}</p>
+                        <p class="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                            ${escapeHtml(boardListsMap[c.idList] || 'Sin lista')} • Act: ${formatDateTime(c.dateLastActivity)}
+                        </p>
+                    </div>
+                    <button type="button" onclick="selectCardAndGenerateReport('${escapeHtml(c.id)}')" class="shrink-0 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold transition-colors">
+                        Generar PDF
+                    </button>
+                </div>
+            `).join('');
+        }
+
+        async function selectCardAndGenerateReport(cardId) {
+            const apiKey = document.getElementById('trello-api-key').value.trim();
+            const token = document.getElementById('trello-token').value.trim();
+            if (!apiKey || !token) {
+                showToast('Faltan credenciales de Trello.', 'error');
+                return;
+            }
+
+            showToast('Descargando datos y evidencias de la tarjeta...', 'info');
+            try {
+                const auth = `key=${encodeURIComponent(apiKey)}&token=${encodeURIComponent(token)}`;
+                const url = `https://api.trello.com/1/cards/${encodeURIComponent(cardId)}?fields=name,desc,shortUrl,url&actions=commentCard,addAttachmentToCard,createCard,updateCard&actions_limit=1000&attachments=true&attachment_fields=id,name,url,date,mimeType,previews,fileName&${auth}`;
+                const res = await fetch(url);
+                if (!res.ok) {
+                    throw new Error(`Error ${res.status} al obtener la tarjeta.`);
+                }
+                const cardData = await res.json();
+                await processTrelloCardJson(cardData);
+            } catch (err) {
+                console.error(err);
+                showToast(err.message || 'No se pudo generar el informe de la tarjeta.', 'error');
+            }
+        }
+
+        function switchTab(tab) {
+            const isReport = tab === 'report';
+            document.getElementById('tab-panel-report').classList.toggle('hidden', !isReport);
+            document.getElementById('tab-panel-api').classList.toggle('hidden', isReport);
+
+            const btnReport = document.getElementById('tab-btn-report');
+            const btnApi = document.getElementById('tab-btn-api');
+            const activeCls = 'flex items-center gap-2 px-3 sm:px-4 py-2.5 text-xs sm:text-sm font-semibold border-b-2 border-steel-600 text-steel-600 dark:border-steel-400 dark:text-steel-400 transition-colors whitespace-nowrap';
+            const idleCls = 'flex items-center gap-2 px-3 sm:px-4 py-2.5 text-xs sm:text-sm font-semibold border-b-2 border-transparent text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200 transition-colors whitespace-nowrap';
+            btnReport.className = isReport ? activeCls : idleCls;
+            btnApi.className = !isReport ? activeCls : idleCls;
+        }
+
+        function setApiStatusUI(state, text, detail) {
+            const badge = document.getElementById('api-status-badge');
+            const dot = document.getElementById('api-status-dot');
+            const label = document.getElementById('api-status-text');
+            const detailEl = document.getElementById('api-check-detail');
+            const hDot = document.getElementById('header-api-dot');
+            const hLabel = document.getElementById('header-api-label');
+
+            if (state === 'online') {
+                badge.className = 'inline-flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-bold bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 self-start sm:self-auto';
+                dot.className = 'w-2.5 h-2.5 rounded-full bg-emerald-500';
+                hDot.className = 'w-2 h-2 rounded-full bg-emerald-500';
+            } else if (state === 'offline') {
+                badge.className = 'inline-flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-bold bg-rose-100 text-rose-700 dark:bg-rose-900/40 dark:text-rose-300 border border-rose-200 dark:border-rose-800 self-start sm:self-auto';
+                dot.className = 'w-2.5 h-2.5 rounded-full bg-rose-500';
+                hDot.className = 'w-2 h-2 rounded-full bg-rose-500';
+            } else {
+                badge.className = 'inline-flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-bold bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300 border border-amber-200 dark:border-amber-800 self-start sm:self-auto';
+                dot.className = 'w-2.5 h-2.5 rounded-full bg-amber-500 animate-pulse';
+                hDot.className = 'w-2 h-2 rounded-full bg-amber-500 animate-pulse';
+            }
+
+            label.textContent = text;
+            hLabel.textContent = text;
+            if (detail) detailEl.textContent = detail;
+        }
+
+        async function checkApiConnection() {
+            const apiKey = document.getElementById('trello-api-key').value.trim();
+            const token = document.getElementById('trello-token').value.trim();
+            const btn = document.getElementById('btn-check-api');
+            const icon = document.getElementById('api-check-icon');
+            const btnText = document.getElementById('btn-check-api-text');
+
+            if (!apiKey || !token) {
+                setApiStatusUI('offline', 'Faltan credenciales', 'Ingresa tu API Key y Token de Trello para verificar la conexión.');
+                return;
+            }
+
+            btn.disabled = true;
+            icon.classList.add('animate-spin');
+            btnText.textContent = 'Verificando...';
+            setApiStatusUI('checking', 'Verificando...', 'Consultando https://api.trello.com/1/members/me ...');
+
+            try {
+                const start = performance.now();
+                const res = await fetch(`https://api.trello.com/1/members/me?fields=fullName,username&key=${encodeURIComponent(apiKey)}&token=${encodeURIComponent(token)}`);
+                const latency = Math.round(performance.now() - start);
+
+                if (res.ok) {
+                    const user = await res.json();
+                    setApiStatusUI('online', 'En línea', `Conectado como ${user.fullName || user.username} (${latency} ms).`);
+                    showToast('API de Trello en línea.', 'success');
+                } else {
+                    setApiStatusUI('offline', `Error ${res.status}`, 'Credenciales inválidas o sin permisos para acceder a Trello.');
+                    showToast(`No se pudo conectar (Error ${res.status}).`, 'error');
+                }
+            } catch (err) {
+                setApiStatusUI('offline', 'Sin conexión', 'No fue posible contactar con api.trello.com (posible bloqueo de red o CORS).');
+                showToast('Error de red al verificar la API.', 'error');
+            } finally {
+                btn.disabled = false;
+                icon.classList.remove('animate-spin');
+                btnText.textContent = 'Verificar conexión';
+            }
+        }
+
+        function toggleTheme() {
+            document.documentElement.classList.toggle('dark');
+        }
+
+        function printReportPdf() {
+            const reportEl = document.getElementById('report-container');
+            if (!reportEl || reportEl.classList.contains('hidden')) {
+                showToast('Primero importa un archivo JSON para generar el informe.', 'info');
+                return;
+            }
+
+            // Asegurar que la pestaña de informe esté visible antes de imprimir
+            switchTab('report');
+
+            // Intentar impresión en ventana independiente (evita bloqueos de iframe en vistas previas)
+            const printWin = window.open('', '_blank', 'width=900,height=700');
+            if (printWin) {
+                const title = document.getElementById('report-card-title').textContent || 'Informe Técnico';
+                printWin.document.open();
+                printWin.document.write(`<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <title>${escapeHtml(title)} — Informe Técnico</title>
+    <script src="https://cdn.tailwindcss.com"><\/script>
+    <style>
+        body { font-family: Inter, system-ui, -apple-system, sans-serif; background: #fff; color: #0f172a; padding: 24px; -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
+        .page-break-inside-avoid { break-inside: avoid; page-break-inside: avoid; }
+        @media print { body { padding: 0; } }
+    </style>
+</head>
+<body>
+    <div class="max-w-4xl mx-auto space-y-6">${reportEl.innerHTML}</div>
+    <script>
+        window.onload = function () {
+            setTimeout(function () { window.focus(); window.print(); }, 450);
+        };
+    <\/script>
+</body>
+</html>`);
+                printWin.document.close();
+                return;
+            }
+
+            // Fallback si el navegador bloquea ventanas emergentes
+            window.print();
+        }
+
+        function showToast(msg, type = 'info') {
+            const container = document.getElementById('toast-container');
+            const bg = type === 'success' ? 'bg-emerald-600' : type === 'error' ? 'bg-rose-600' : 'bg-slate-800';
+            const el = document.createElement('div');
+            el.className = `pointer-events-auto px-4 py-3 rounded-xl text-white text-sm font-medium shadow-lg ${bg}`;
+            el.textContent = msg;
+            container.appendChild(el);
+            setTimeout(() => el.remove(), 3500);
+        }
+
+        function formatDateTime(dateStr) {
+            if (!dateStr) return '—';
+            return new Date(dateStr).toLocaleString('es-CO', {
+                day: '2-digit',
+                month: 'short',
+                year: 'numeric',
+                hour: '2-digit',
+                minute: '2-digit'
+            });
+        }
+
+        function isImageAttachment(att) {
+            if (!att) return false;
+            const mime = (att.mimeType || '').toLowerCase();
+            const url = (att.url || '').toLowerCase();
+            const name = (att.name || '').toLowerCase();
+            const hasPreviews = Array.isArray(att.previews) && att.previews.length > 0;
+            return mime.startsWith('image/') ||
+                hasPreviews ||
+                /\.(jpe?g|png|gif|webp|bmp|heic)(\?.*)?$/i.test(url) ||
+                /\.(jpe?g|png|gif|webp|bmp|heic)$/i.test(name);
+        }
+
+        function buildAuthUrl(url, apiKey, token) {
+            if (!url) return '';
+            if (!url.includes('trello.com') && !url.includes('api.trello.com')) return url;
+            if (url.includes('key=') && url.includes('token=')) return url;
+            const sep = url.includes('?') ? '&' : '?';
+            return `${url}${sep}key=${encodeURIComponent(apiKey)}&token=${encodeURIComponent(token)}`;
+        }
+
+        function compressDataUrl(dataUrl) {
+            return new Promise((resolve) => {
+                const setting = document.getElementById('pdf-image-quality')?.value || '0.22|320';
+                const [qStr, maxStr] = setting.split('|');
+                const quality = parseFloat(qStr) || 0.22;
+                const maxDim = parseInt(maxStr, 10) || 320;
+
+                const img = new Image();
+                img.onload = () => {
+                    let { width, height } = img;
+                    if (width > maxDim || height > maxDim) {
+                        if (width >= height) {
+                            height = Math.round((height * maxDim) / width);
+                            width = maxDim;
+                        } else {
+                            width = Math.round((width * maxDim) / height);
+                            height = maxDim;
+                        }
+                    }
+                    const canvas = document.createElement('canvas');
+                    canvas.width = width;
+                    canvas.height = height;
+                    const ctx = canvas.getContext('2d');
+                    ctx.fillStyle = '#ffffff';
+                    ctx.fillRect(0, 0, width, height);
+                    ctx.drawImage(img, 0, 0, width, height);
+                    try {
+                        resolve(canvas.toDataURL('image/jpeg', quality));
+                    } catch (e) {
+                        resolve(dataUrl);
+                    }
+                };
+                img.onerror = () => resolve(dataUrl);
+                img.src = dataUrl;
+            });
+        }
+
+        async function fetchImageAsDataUrl(att, cardId, apiKey, token) {
+            const candidates = [];
+            const fileName = encodeURIComponent(att.fileName || att.name || 'image.jpg');
+
+            // 1. Priorizar previews medianos de Trello (mucho más livianos y rápidos para comprimir)
+            if (Array.isArray(att.previews) && att.previews.length > 0) {
+                const sortedPreviews = [...att.previews]
+                    .filter(p => p.url)
+                    .sort((a, b) => {
+                        const aOk = (a.width || 0) >= 350 && (a.width || 0) <= 1000;
+                        const bOk = (b.width || 0) >= 350 && (b.width || 0) <= 1000;
+                        if (aOk && !bOk) return -1;
+                        if (!aOk && bOk) return 1;
+                        return (a.width || 0) - (b.width || 0);
+                    });
+                for (const p of sortedPreviews) {
+                    candidates.push(buildAuthUrl(p.url, apiKey, token));
+                }
+            }
+
+            // 2. Endpoint oficial de descarga de la API de Trello (con key y token en query)
+            if (cardId && att.id && apiKey && token) {
+                candidates.push(`https://api.trello.com/1/cards/${encodeURIComponent(cardId)}/attachments/${encodeURIComponent(att.id)}/download/${fileName}?key=${encodeURIComponent(apiKey)}&token=${encodeURIComponent(token)}`);
+            }
+
+            // 3. URL directa de attachment
+            if (att.url) {
+                candidates.push(buildAuthUrl(att.url, apiKey, token));
+                candidates.push(att.url);
+            }
+
+            const uniqueCandidates = [...new Set(candidates.filter(Boolean))];
+            for (const src of uniqueCandidates) {
+                try {
+                    const res = await fetch(src, { method: 'GET', credentials: 'omit' });
+                    if (!res.ok) continue;
+                    const blob = await res.blob();
+                    if (!blob || blob.size === 0) continue;
+                    const isLikelyImage = blob.type.startsWith('image/') || blob.type === 'application/octet-stream' || blob.type === '';
+                    if (!isLikelyImage) continue;
+
+                    // En iPhone/iOS Safari, createObjectURL + Image -> Canvas es más estable que FileReader para blobs binarios
+                    const dataUrl = await new Promise((resolve) => {
+                        const objectUrl = URL.createObjectURL(blob);
+                        const img = new Image();
+                        img.crossOrigin = 'anonymous';
+                        img.onload = async () => {
+                            try {
+                                const setting = document.getElementById('pdf-image-quality')?.value || '0.22|320';
+                                const [qStr, maxStr] = setting.split('|');
+                                const quality = parseFloat(qStr) || 0.22;
+                                const maxDim = parseInt(maxStr, 10) || 320;
+                                let { width, height } = img;
+                                if (width > maxDim || height > maxDim) {
+                                    if (width >= height) {
+                                        height = Math.round((height * maxDim) / width);
+                                        width = maxDim;
+                                    } else {
+                                        width = Math.round((width * maxDim) / height);
+                                        height = maxDim;
+                                    }
+                                }
+                                const canvas = document.createElement('canvas');
+                                canvas.width = width;
+                                canvas.height = height;
+                                const ctx = canvas.getContext('2d');
+                                ctx.fillStyle = '#ffffff';
+                                ctx.fillRect(0, 0, width, height);
+                                ctx.drawImage(img, 0, 0, width, height);
+                                const compressed = canvas.toDataURL('image/jpeg', quality);
+                                URL.revokeObjectURL(objectUrl);
+                                resolve(compressed);
+                            } catch (e) {
+                                URL.revokeObjectURL(objectUrl);
+                                resolve(null);
+                            }
+                        };
+                        img.onerror = () => {
+                            URL.revokeObjectURL(objectUrl);
+                            // Respaldo con FileReader
+                            const reader = new FileReader();
+                            reader.onload = async () => resolve(await compressDataUrl(reader.result));
+                            reader.onerror = () => resolve(null);
+                            reader.readAsDataURL(blob);
+                        };
+                        img.src = objectUrl;
+                    });
+
+                    if (dataUrl) return dataUrl;
+                } catch (e) {
+                    // Continuar con el siguiente candidato
+                }
+            }
+            return null;
+        }
+
+        function getBestFallbackImageUrl(att, cardId, apiKey, token) {
+            // Si no se pudo comprimir por CORS, usar el preview MÁS PEQUEÑO legible (~300px-600px) para evitar fotos de varios MB
+            if (Array.isArray(att.previews) && att.previews.length > 0) {
+                const sorted = [...att.previews].filter(p => p.url).sort((a, b) => (a.width || 0) - (b.width || 0));
+                const medium = sorted.find(p => (p.width || 0) >= 300) || sorted[sorted.length - 1];
+                if (medium?.url) return buildAuthUrl(medium.url, apiKey, token);
+            }
+            if (cardId && att.id && apiKey && token) {
+                const fileName = encodeURIComponent(att.fileName || att.name || 'image.jpg');
+                return `https://api.trello.com/1/cards/${encodeURIComponent(cardId)}/attachments/${encodeURIComponent(att.id)}/download/${fileName}?key=${encodeURIComponent(apiKey)}&token=${encodeURIComponent(token)}`;
+            }
+            return buildAuthUrl(att.url, apiKey, token);
+        }
+
+        async function handleJsonUpload(event) {
+            const file = event.target.files?.[0];
+            if (!file) return;
+            document.getElementById('selected-file-label').textContent = `Archivo seleccionado: ${file.name}`;
+
+            try {
+                const text = await file.text();
+                const card = JSON.parse(text);
+                await processTrelloCardJson(card);
+            } catch (err) {
+                console.error(err);
+                showToast('El archivo JSON no es válido o no corresponde a una tarjeta de Trello.', 'error');
+            }
+        }
+
+        async function processTrelloCardJson(card) {
+            const apiKey = document.getElementById('trello-api-key').value.trim();
+            const token = document.getElementById('trello-token').value.trim();
+
+            const allActions = Array.isArray(card.actions) ? [...card.actions] : [];
+            // Ordenar cronológicamente (de la primera actividad a la última)
+            allActions.sort((a, b) => new Date(a.date) - new Date(b.date));
+
+            // Fecha de inicio (primera actividad) y fin (última actividad)
+            const startDate = allActions.length > 0 ? allActions[0].date : null;
+            const endDate = allActions.length > 0 ? allActions[allActions.length - 1].date : null;
+
+            // Filtrar para mostrar ÚNICAMENTE comentarios (sin movimientos de tarjeta ni actualizaciones)
+            const commentActions = allActions.filter(act => act.type === 'commentCard');
+
+            // Recolectar imágenes desde card.attachments Y desde acciones addAttachmentToCard
+            const rawAttachments = Array.isArray(card.attachments) ? [...card.attachments] : [];
+            const seenAttKeys = new Set(rawAttachments.map(a => a.id || a.url).filter(Boolean));
+            allActions.forEach(act => {
+                if (act.type === 'addAttachmentToCard' && act.data?.attachment) {
+                    const a = act.data.attachment;
+                    const key = a.id || a.url;
+                    if (key && !seenAttKeys.has(key)) {
+                        seenAttKeys.add(key);
+                        rawAttachments.push({
+                            ...a,
+                            date: a.date || act.date
+                        });
+                    }
+                }
+            });
+
+            const imageAttachments = rawAttachments
+                .filter(isImageAttachment)
+                .sort((a, b) => new Date(a.date || 0) - new Date(b.date || 0));
+
+            // Contar intervenciones por miembro (basado en comentarios y actividades)
+            const memberCounts = {};
+            const sourceForMembers = commentActions.length > 0 ? commentActions : allActions;
+            sourceForMembers.forEach(act => {
+                const m = act.memberCreator;
+                const name = m?.fullName || m?.username || 'Usuario';
+                memberCounts[name] = (memberCounts[name] || 0) + 1;
+            });
+            const topMembers = Object.entries(memberCounts)
+                .sort((a, b) => b[1] - a[1])
+                .slice(0, 3); // Top 3 con mayor intervención
+
+            // Descargar imágenes adjuntas usando API Key y Token
+            const imageDataMap = {};
+            let downloadedCount = 0;
+            const progressWrap = document.getElementById('download-progress-wrap');
+            const progressText = document.getElementById('download-progress-text');
+            const progressCount = document.getElementById('download-progress-count');
+            const progressBar = document.getElementById('download-progress-bar');
+
+            if (imageAttachments.length > 0) {
+                progressWrap.classList.remove('hidden');
+                for (let i = 0; i < imageAttachments.length; i++) {
+                    const att = imageAttachments[i];
+                    progressCount.textContent = `${i + 1} / ${imageAttachments.length}`;
+                    progressText.textContent = `Descargando: ${att.name || 'imagen'}...`;
+                    progressBar.style.width = `${Math.round(((i + 1) / imageAttachments.length) * 100)}%`;
+
+                    const dataUrl = await fetchImageAsDataUrl(att, card.id, apiKey, token);
+                    if (dataUrl) {
+                        downloadedCount++;
+                        imageDataMap[att.id] = dataUrl;
+                        if (att.url) imageDataMap[att.url] = dataUrl;
+                    }
+                }
+                progressText.textContent = downloadedCount > 0
+                    ? `Descarga completada (${downloadedCount} de ${imageAttachments.length} imágenes incrustadas)`
+                    : `No se pudieron incrustar imágenes (verifica conexión API o CORS)`;
+            } else {
+                progressWrap.classList.add('hidden');
+            }
+
+            // Agrupar imágenes con el comentario más cercano cronológicamente (o al final si no hay comentarios)
+            const timelineItems = commentActions.map(act => ({
+                type: 'comment',
+                date: act.date,
+                author: act.memberCreator?.fullName || act.memberCreator?.username || 'Usuario',
+                text: act.data?.text || '',
+                images: []
+            }));
+
+            const unlinkedImages = [];
+            imageAttachments.forEach(att => {
+                const imgObj = {
+                    name: att.name || 'Imagen adjunta',
+                    date: att.date,
+                    src: imageDataMap[att.id] || imageDataMap[att.url] || getBestFallbackImageUrl(att, card.id, apiKey, token)
+                };
+                if (timelineItems.length > 0 && att.date) {
+                    const attTime = new Date(att.date).getTime();
+                    // Buscar el comentario con la fecha más cercana (anterior o dentro de 12 horas)
+                    let target = null;
+                    for (let i = 0; i < timelineItems.length; i++) {
+                        const cTime = new Date(timelineItems[i].date).getTime();
+                        if (cTime <= attTime) target = timelineItems[i];
+                    }
+                    if (!target) target = timelineItems[0];
+                    target.images.push(imgObj);
+                } else {
+                    unlinkedImages.push(imgObj);
+                }
+            });
+
+            // Renderizar informe
+            document.getElementById('empty-state').classList.add('hidden');
+            document.getElementById('report-container').classList.remove('hidden');
+            document.getElementById('btn-print-pdf').disabled = false;
+
+            const headerLogo = document.getElementById('report-header-logo');
+            const headerLogoPlaceholder = document.getElementById('report-header-logo-placeholder');
+            if (customLogoDataUrl) {
+                headerLogo.src = customLogoDataUrl;
+                headerLogo.classList.remove('hidden');
+                if (headerLogoPlaceholder) headerLogoPlaceholder.classList.add('hidden');
+            } else {
+                headerLogo.classList.add('hidden');
+                if (headerLogoPlaceholder) headerLogoPlaceholder.classList.remove('hidden');
+            }
+
+            document.getElementById('report-card-title').textContent = card.name || 'Tarjeta sin título';
+            document.getElementById('report-generated-date').textContent = formatDateTime(new Date().toISOString());
+            document.getElementById('report-start-date').textContent = formatDateTime(startDate);
+            document.getElementById('report-end-date').textContent = formatDateTime(endDate);
+
+            const topMembersEl = document.getElementById('report-top-members');
+            topMembersEl.innerHTML = topMembers.length > 0
+                ? topMembers.map(([name, count]) => `<span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold bg-steel-100 text-steel-900 border border-steel-200">${escapeHtml(name)} (${count})</span>`).join('')
+                : `<span class="text-xs text-slate-400">Sin registros</span>`;
+
+            const descBox = document.getElementById('report-desc-box');
+            if (card.desc && card.desc.trim()) {
+                descBox.classList.remove('hidden');
+                document.getElementById('report-card-desc').textContent = card.desc.trim();
+            } else {
+                descBox.classList.add('hidden');
+            }
+
+            const timelineEl = document.getElementById('report-timeline');
+            const showActivityHeaders = document.getElementById('toggle-activity-dates')?.checked ?? true;
+            let figCounter = 1;
+            const groupedByDate = [];
+            timelineItems.forEach(item => {
+                const dateKey = item.date
+                    ? new Date(item.date).toLocaleDateString('es-CO', { day: '2-digit', month: 'long', year: 'numeric' })
+                    : 'Sin fecha';
+                let group = groupedByDate.find(g => g.dateKey === dateKey);
+                if (!group) {
+                    group = { dateKey, items: [] };
+                    groupedByDate.push(group);
+                }
+                group.items.push(item);
+            });
+
+            let html = groupedByDate.map((group, gIdx) => {
+                const activitiesHtml = group.items.map(item => {
+                    const cleanText = (item.text || '').trim();
+                    const imgHtml = item.images.length > 0
+                        ? `<div class="mt-3 grid grid-cols-1 sm:grid-cols-2 gap-3">${item.images.map(img => {
+                            const figNum = figCounter++;
+                            return `
+                            <figure class="border border-slate-200 rounded-xl overflow-hidden bg-slate-50 page-break-inside-avoid">
+                                <img src="${escapeHtml(img.src)}" alt="Figura ${figNum}" class="w-full max-h-72 object-contain bg-white">
+                                <figcaption class="px-3 py-1.5 text-[11px] text-slate-700 font-medium border-t border-slate-100 truncate"><strong>Figura ${figNum}:</strong> ${escapeHtml(img.name)}</figcaption>
+                            </figure>`;
+                        }).join('')}</div>`
+                        : '';
+
+                    if (!cleanText && !imgHtml) return '';
+                    return `
+                        <div class="space-y-1.5">
+                            ${cleanText ? `<p class="text-sm text-slate-800 whitespace-pre-wrap leading-relaxed">• ${escapeHtml(cleanText)}</p>` : ''}
+                            ${imgHtml}
+                        </div>
+                    `;
+                }).join('');
+
+                return `
+                    <article class="rounded-xl border border-slate-200 bg-white overflow-hidden page-break-inside-avoid">
+                        <div class="activity-header-bar px-4 py-2 bg-slate-100 border-b border-slate-200 flex items-center justify-between gap-2 ${showActivityHeaders ? '' : 'hidden'}">
+                            <span class="text-xs font-extrabold uppercase tracking-wider text-steel-800">Actividad ${gIdx + 1}</span>
+                            <span class="text-xs font-semibold text-slate-600">${escapeHtml(group.dateKey)}</span>
+                        </div>
+                        <div class="p-4 space-y-4">
+                            ${activitiesHtml}
+                        </div>
+                    </article>
+                `;
+            }).join('');
+
+            if (unlinkedImages.length > 0) {
+                html += `
+                    <div class="pt-4 border-t border-slate-200 page-break-inside-avoid">
+                        <h4 class="text-sm font-bold text-slate-800 mb-3">Anexos Fotográficos</h4>
+                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                            ${unlinkedImages.map(img => {
+                                const figNum = figCounter++;
+                                return `
+                                <figure class="border border-slate-200 rounded-xl overflow-hidden bg-slate-50">
+                                    <img src="${escapeHtml(img.src)}" alt="Figura ${figNum}" class="w-full max-h-72 object-contain bg-white">
+                                    <figcaption class="px-3 py-1.5 text-[11px] text-slate-700 font-medium border-t border-slate-100 truncate"><strong>Figura ${figNum}:</strong> ${escapeHtml(img.name)}</figcaption>
+                                </figure>`;
+                            }).join('')}
+                        </div>
+                    </div>
+                `;
+            }
+
+            timelineEl.innerHTML = html || `<p class="text-sm text-slate-500">No hay actividades técnicas registradas en este archivo JSON.</p>`;
+            showToast('Reporte técnico generado. Pulsa "Descargar / Imprimir PDF" para guardarlo.', 'success');
+        }
+
+        function escapeHtml(str) {
+            return String(str ?? '')
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;')
+                .replace(/'/g, '&#039;');
+        }
+
+        // Verificar estado de la API al cargar
+        window.addEventListener('load', () => {
+            checkApiConnection();
+        });
+    </script>
+</body>
+</html>
